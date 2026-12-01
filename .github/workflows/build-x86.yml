@@ -7,9 +7,9 @@ name: X86设备编译固件 (lede-master)
 on:
   workflow_dispatch:
   repository_dispatch:
-  # 每周一自动编译一次（UTC 02:00 ≈ 北京时间 10:00）
+  # 每周一自动编译（UTC 02:17 ≈ 北京时间 10:17，避开整点减少被丢弃）
   schedule:
-    - cron: '0 2 * * 1'
+    - cron: '17 2 * * 1'
 
 concurrency:
   group: openwrt-x86-${{ github.ref }}
@@ -174,6 +174,7 @@ jobs:
           set -e
           cd openwrt/bin/targets/*/*
           rm -rf packages
+          # 删除体积大且不常用的格式，保留常用刷机镜像与校验文件
           find . -maxdepth 1 -type f \( \
             -name '*.vdi' -o -name '*.vmdk' -o -name '*.vhdx' -o \
             -name '*rootfs.tar.gz' -o -name '*.manifest' \
@@ -210,13 +211,16 @@ jobs:
             | 提交时间 | ${{ env.SOURCE_DATE }} |
             | 目标 | x86_64 (generic) |
             | 默认 IP | `192.168.100.253` |
-            | 主题 | **仅 Argon**（其它主题已移除） |
+            | 根分区 | **1G** (`ROOTFS_PARTSIZE=1024`) |
+            | 主题 | **仅 Argon** |
             | 时区 | Asia/Shanghai |
             | 默认账号 | `root` |
             | 默认密码 | `password` |
             | 构建时间 | ${{ env.FILE_DATE }} |
 
-            刷写后请使用浏览器访问 http://192.168.100.253  
+            **推荐刷机文件：** `*-combined-efi.img.gz`（UEFI）或 `*-combined.img.gz`（传统 BIOS）
+
+            刷写后访问 http://192.168.100.253  
             登录：`root` / `password`（请尽快修改密码）
           files: ${{ env.FIRMWARE }}/*
           generate_release_notes: false
@@ -237,6 +241,7 @@ jobs:
             echo "| 提交信息 | ${{ env.SOURCE_MSG }} |"
             echo "| 构建时间 | ${{ env.FILE_DATE || 'N/A' }} |"
             echo "| Runner | ubuntu-22.04 |"
+            echo "| 根分区 | 1G |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup old runs
