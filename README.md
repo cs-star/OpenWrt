@@ -16,20 +16,18 @@
 - 作者：实用技能（@shiyongjineng）
 - 链接：[https://www.youtube.com/watch?v=6j4ofS0GT38](https://www.youtube.com/watch?v=6j4ofS0GT38)
 
-视频涵盖完整操作流程：注册账号、生成 Token、Fork 仓库、添加 Secrets、设置权限、修改配置、开始编译、下载固件等。
-
-## 当前支持
+## 当前默认配置
 
 | 项目 | 说明 |
 |------|------|
-| 源码 | [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede) `master`（**每次构建自动拉取最新**） |
+| 源码 | [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede) `master`（每次构建自动拉取最新） |
 | 架构 | **X86_64** 通用设备 |
 | 默认 IP | `192.168.100.253` |
+| 根分区 | **1G** |
 | 主题 | **仅 Argon**（其它主题已移除） |
-| 默认时区 | Asia/Shanghai (CST-8) |
-| 默认账号 | `root` |
-| 默认密码 | `password`（首次登录后请立即修改） |
-| 自动编译 | 每周一自动构建一次（也可手动触发） |
+| 时区 | Asia/Shanghai (CST-8) |
+| 账号 / 密码 | `root` / `password`（请尽快修改） |
+| 自动编译 | 每周一（也可手动触发） |
 
 ## 使用方法
 
@@ -43,9 +41,16 @@ Repository → **Settings** → **Actions** → **General** → Workflow permiss
 |------|------|
 | [`config/lede-master/config`](config/lede-master/config) | 软件包与目标（`.config`） |
 | [`config/lede-master/diy-part1.sh`](config/lede-master/diy-part1.sh) | 拉取 Argon，删除其它主题 |
-| [`config/lede-master/diy-part2.sh`](config/lede-master/diy-part2.sh) | 强制默认 Argon、IP、时区等 |
+| [`config/lede-master/diy-part2.sh`](config/lede-master/diy-part2.sh) | 默认 IP、根分区 1G、仅 Argon、时区 |
 
 本地可用 `make menuconfig` 生成 `.config` 后覆盖 `config/lede-master/config`。
+
+常用变量（在 `diy-part2.sh` 顶部）：
+
+```bash
+DEFAULT_IP="192.168.100.253"
+ROOTFS_PARTSIZE="1024"   # 根分区 MB，1G=1024
+```
 
 ### 3. 开始编译
 
@@ -54,64 +59,68 @@ Repository → **Settings** → **Actions** → **General** → Workflow permiss
 2. 左侧选择 **X86设备编译固件 (lede-master)**
 3. 点击 **Run workflow** → **Run workflow**
 
-**自动触发：** 每周一 UTC 02:00（北京时间 10:00）自动编译。
+**自动触发：** 每周一 UTC 02:17（北京时间约 10:17）。  
+> GitHub 定时任务可能延迟或偶发跳过，重要构建请手动触发。
 
-### 4. 下载固件
+### 4. 下载与刷机
 
-编译成功后（通常 2~5 小时，视 Runner 负载）：
+编译成功后（通常 2~5 小时）：
 
-- **Actions** 页面可下载 Artifact（保留 7 天）
-- **Releases** 会自动发布（标签形如 `x86-YYYYMMDD_HHMM`）
+- **Actions** Artifact（保留 7 天）
+- **Releases** 自动发布（标签形如 `x86-YYYYMMDD_HHMM`）
+
+**推荐使用的镜像：**
+
+| 文件 | 适用 |
+|------|------|
+| `*-combined-efi.img.gz` | UEFI 启动（多数现代机器） |
+| `*-combined.img.gz` | 传统 BIOS |
+
+刷写后浏览器访问：**http://192.168.100.253**  
+登录：`root` / `password`
 
 ## 目录结构
 
 ```
 .
-├── .github/workflows/build-x86.yml   # 编译工作流（始终拉取最新源码）
+├── .github/workflows/build-x86.yml   # 编译工作流
 ├── config/
 │   ├── README.md
 │   └── lede-master/
-│       ├── config                    # .config（X86_64，仅 luci-theme-argon）
-│       ├── diy-part1.sh              # 拉取 Argon，删除其它主题
-│       └── diy-part2.sh              # 默认 IP / 仅 Argon / 时区
+│       ├── config                    # .config
+│       ├── diy-part1.sh              # 拉取 Argon，删其它主题
+│       └── diy-part2.sh              # IP / 1G 根分区 / 仅 Argon / 时区
 └── README.md
 ```
 
-## 说明与注意事项
+## 说明
 
-- **每次构建都会重新 `git clone` 最新的 lede `master` 分支**，确保使用最新源码。
-- **主题策略**：只保留 **Argon**。bootstrap / design / material / openwrt 等主题目录会在构建过程中删除，`.config` 中也会关闭对应选项。
-- Argon 从 [jerrykuku/luci-theme-argon](https://github.com/jerrykuku/luci-theme-argon) 自动拉取。
-- 工作流仅编译 **X86_64**。
-- 启用 **ccache** 加速二次编译。
-- 默认 LAN IP：`192.168.100.253`，时区：Asia/Shanghai。
-- 默认登录：`root` / `password`（来自 lean default-settings）。
-- 内核版本跟随源码分支，不在脚本中强制覆盖。
-- 编译失败时自动降级为单线程 `V=s` 以便定位问题。
+- 每次构建重新 `git clone` 最新 lede `master`。
+- 只保留 **Argon** 主题；bootstrap / design 等会在构建中删除。
+- 根分区由 `diy-part2.sh` 强制为 **1024 MB**。
+- 启用 ccache；编译失败自动降级单线程 `V=s`。
+- 默认密码来自 lean `default-settings`，不是空密码。
 
 ## 常见问题
 
-**Q: 编译时间过长 / 失败？**  
-A: GitHub Runner 负载波动较大。可重试，或精简 `config` 中不需要的包。
-
 **Q: 登录密码是什么？**  
-A: 账号 `root`，密码 `password`。登录后请尽快修改。
+A: `root` / `password`。登录后请尽快修改。
 
-**Q: 界面里还能选其它主题吗？**  
-A: 不能。其它主题已从源码与配置中移除，固件内只有 Argon。
+**Q: 定时任务没跑？**  
+A: GitHub schedule 可能延迟或丢弃。到 Actions 看工作流是否被禁用；需要时请手动 Run workflow。
+
+**Q: 如何改默认 IP / 根分区大小？**  
+A: 编辑 `config/lede-master/diy-part2.sh` 中的 `DEFAULT_IP` 或 `ROOTFS_PARTSIZE`。
 
 **Q: 如何添加第三方插件？**  
-A: 在 `diy-part1.sh` 中添加 feed 或 `git clone` 到 `package/`，然后在 `config` 中启用对应 `CONFIG_PACKAGE_xxx=y`。
-
-**Q: 想改默认 IP？**  
-A: 编辑 `config/lede-master/diy-part2.sh`，修改 `DEFAULT_IP` 变量即可。
+A: 在 `diy-part1.sh` 中 `git clone` 到 `package/`，再在 `config` 中启用对应 `CONFIG_PACKAGE_xxx=y`。
 
 ## 致谢
 
-- 原作者仓库：[xinlingduyu/build-openwrt](https://github.com/xinlingduyu/build-openwrt)
-- 视频教程：实用技能（@shiyongjineng）
-- 源码： [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede)
-- 主题： [jerrykuku/luci-theme-argon](https://github.com/jerrykuku/luci-theme-argon)
+- 原作者：[xinlingduyu/build-openwrt](https://github.com/xinlingduyu/build-openwrt)
+- 教程：实用技能（@shiyongjineng）
+- 源码：[coolsnowwolf/lede](https://github.com/coolsnowwolf/lede)
+- 主题：[jerrykuku/luci-theme-argon](https://github.com/jerrykuku/luci-theme-argon)
 
 ## License
 
