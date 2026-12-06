@@ -33,7 +33,6 @@ env:
 
 jobs:
   build:
-   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     if: github.event.repository.owner.id == github.event.sender.id || github.event_name == 'schedule'
@@ -174,7 +173,7 @@ jobs:
           set -e
           cd openwrt/bin/targets/*/*
           rm -rf packages
-          # 删除体积大且不常用的格式
+          # 删除体积大且不常用的格式，只保留实用镜像
           find . -maxdepth 1 -type f \( \
             -name '*.vdi' -o -name '*.vmdk' -o -name '*.vhdx' -o \
             -name '*rootfs.tar.gz' -o -name '*.manifest' -o -name '*.json' \
