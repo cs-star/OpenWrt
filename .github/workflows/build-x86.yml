@@ -33,13 +33,14 @@ env:
 
 jobs:
   build:
+   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     if: github.event.repository.owner.id == github.event.sender.id || github.event_name == 'schedule'
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Free disk space
         uses: jlumbroso/free-disk-space@main
@@ -78,7 +79,7 @@ jobs:
           ccache -z || true
 
       - name: Cache ccache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: /workdir/.ccache
           key: ccache-x86-${{ runner.os }}-${{ hashFiles('config/lede-master/config') }}
@@ -97,7 +98,7 @@ jobs:
 
           cd openwrt
           SOURCE_SHA=$(git rev-parse --short HEAD)
-          SOURCE_MSG=$(git log -1 --pretty=format:'%s' | tr -d '`|' | head -c 120)
+          SOURCE_MSG=$(git log -1 --pretty=format:'%s' | tr -d '`|\n\r' | head -c 120)
           SOURCE_DATE=$(git log -1 --pretty=format:'%ci')
 
           echo "----------------------------------------"
@@ -124,7 +125,6 @@ jobs:
           "$GITHUB_WORKSPACE/$DIY_P1_SH"
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          ./scripts/feeds install -a -p packages 2>/dev/null || true
 
       - name: Load config & diy-part2
         run: |
@@ -174,10 +174,10 @@ jobs:
           set -e
           cd openwrt/bin/targets/*/*
           rm -rf packages
-          # 删除体积大且不常用的格式，保留常用刷机镜像与校验文件
+          # 删除体积大且不常用的格式
           find . -maxdepth 1 -type f \( \
             -name '*.vdi' -o -name '*.vmdk' -o -name '*.vhdx' -o \
-            -name '*rootfs.tar.gz' -o -name '*.manifest' \
+            -name '*rootfs.tar.gz' -o -name '*.manifest' -o -name '*.json' \
           \) -delete 2>/dev/null || true
 
           FILE_DATE=$(date +%Y%m%d_%H%M)
@@ -242,6 +242,7 @@ jobs:
             echo "| 构建时间 | ${{ env.FILE_DATE || 'N/A' }} |"
             echo "| Runner | ubuntu-22.04 |"
             echo "| 根分区 | 1G |"
+            echo "| 主题 | Argon |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup old runs
