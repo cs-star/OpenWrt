@@ -36,7 +36,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Free disk space
         uses: jlumbroso/free-disk-space@main
@@ -66,14 +66,13 @@ jobs:
           sudo -E apt-get -y autoremove --purge
           sudo -E apt-get clean
           sudo timedatectl set-timezone "$TZ"
-          sudo mkdir -p /workdir
-          sudo chown "$USER:$USER" /workdir
+          sudo mkdir -p /workdir && sudo chown "$USER:$USER" /workdir
           ccache -M "$CCACHE_MAXSIZE" || true
           ccache -z || true
           df -hT
 
       - name: Cache ccache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: /workdir/.ccache
           key: ccache-x86-${{ runner.os }}-${{ hashFiles('config/lede-master/config') }}
@@ -82,7 +81,6 @@ jobs:
             ccache-x86-
 
       - name: Clone latest lede source
-        id: source
         working-directory: /workdir
         run: |
           set -e
@@ -131,7 +129,6 @@ jobs:
           find dl -type f -size -1024c -delete 2>/dev/null || true
 
       - name: Compile firmware
-        id: compile
         run: |
           set -e
           cd openwrt
@@ -165,7 +162,7 @@ jobs:
 
       - name: Upload firmware artifact
         if: env.UPLOAD_FIRMWARE == 'true' && env.status == 'success' && !cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: OpenWrt_x86_64_${{ env.FILE_DATE }}
           path: ${{ env.FIRMWARE }}
@@ -174,7 +171,7 @@ jobs:
 
       - name: Create release
         if: env.UPLOAD_RELEASE == 'true' && env.status == 'success' && !cancelled()
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: x86-${{ env.FILE_DATE }}
           name: OpenWrt X86_64 ${{ env.FILE_DATE }}
