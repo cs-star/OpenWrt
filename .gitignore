@@ -1,9 +1,3 @@
-!.gitignore
-/make-openwrt/kernel
-/make-openwrt/u-boot
 /openwrt
-/openwrt-armvirt
-/out
 /tmp
 .DS_Store
-npm-debug.log*

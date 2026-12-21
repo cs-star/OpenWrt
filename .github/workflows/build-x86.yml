@@ -1,12 +1,9 @@
-# X86 only - lede-master（始终拉取最新源码）
 name: X86设备编译固件 (lede-master)
 
 on:
   workflow_dispatch:
-  repository_dispatch:
-  # 每周一 UTC 02:17 ≈ 北京时间 10:17
   schedule:
-    - cron: '17 2 * * 1'
+    - cron: '17 2 * * 1'   # 周一 UTC 02:17 ≈ 北京 10:17
 
 concurrency:
   group: openwrt-x86-${{ github.ref }}
@@ -19,11 +16,6 @@ permissions:
 env:
   REPO_URL: https://github.com/coolsnowwolf/lede
   REPO_BRANCH: master
-  CONFIG_FILE: config/lede-master/config
-  DIY_P1_SH: config/lede-master/diy-part1.sh
-  DIY_P2_SH: config/lede-master/diy-part2.sh
-  UPLOAD_FIRMWARE: true
-  UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
   CCACHE_DIR: /workdir/.ccache
   CCACHE_MAXSIZE: 2G
@@ -35,8 +27,7 @@ jobs:
     if: github.event.repository.owner.id == github.event.sender.id || github.event_name == 'schedule'
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
       - name: Free disk space
         uses: jlumbroso/free-disk-space@main
@@ -49,7 +40,7 @@ jobs:
           docker-images: true
           swap-storage: true
 
-      - name: Init environment
+      - name: Init
         run: |
           set -e
           sudo -E apt-get -y update
@@ -63,13 +54,10 @@ jobs:
             patch pkgconf python3 python3-pip python3-ply python3-pyelftools qemu-utils \
             re2c rsync scons squashfs-tools subversion swig texinfo unzip vim wget \
             xmlto xxd zlib1g-dev file time
-          sudo -E apt-get -y autoremove --purge
-          sudo -E apt-get clean
+          sudo -E apt-get -y autoremove --purge && sudo -E apt-get clean
           sudo timedatectl set-timezone "$TZ"
           sudo mkdir -p /workdir && sudo chown "$USER:$USER" /workdir
-          ccache -M "$CCACHE_MAXSIZE" || true
-          ccache -z || true
-          df -hT
+          ccache -M "$CCACHE_MAXSIZE" || true; ccache -z || true
 
       - name: Cache ccache
         uses: actions/cache@v6
@@ -80,88 +68,64 @@ jobs:
             ccache-x86-${{ runner.os }}-
             ccache-x86-
 
-      - name: Clone latest lede source
+      - name: Clone lede
         working-directory: /workdir
         run: |
           set -e
-          echo ">>> 拉取最新 lede ($REPO_BRANCH) ..."
           git clone -q --single-branch --depth=1 --branch="$REPO_BRANCH" "$REPO_URL" openwrt
           ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
           cd openwrt
-          SOURCE_SHA=$(git rev-parse --short HEAD)
-          SOURCE_MSG=$(git log -1 --pretty=format:'%s' | tr -d '`|\n\r' | head -c 120)
-          SOURCE_DATE=$(git log -1 --pretty=format:'%ci')
-          echo "提交: $SOURCE_SHA | $SOURCE_MSG | $SOURCE_DATE"
-          {
-            echo "SOURCE_SHA=$SOURCE_SHA"
-            echo "SOURCE_MSG=$SOURCE_MSG"
-            echo "SOURCE_DATE=$SOURCE_DATE"
-          } >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "SOURCE_MSG=$(git log -1 --pretty=format:'%s' | tr -d '`|\n\r' | head -c 100)" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE=$(git log -1 --pretty=format:'%ci')" >> "$GITHUB_ENV"
+          echo "提交: $SOURCE_SHA"
 
-      - name: Load diy-part1 & feeds
+      - name: Feeds + diy
         run: |
           set -e
           cd openwrt
-          chmod +x "$GITHUB_WORKSPACE/$DIY_P1_SH"
-          "$GITHUB_WORKSPACE/$DIY_P1_SH"
+          chmod +x "$GITHUB_WORKSPACE/config/lede-master/diy-part1.sh"
+          "$GITHUB_WORKSPACE/config/lede-master/diy-part1.sh"
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-
-      - name: Load config & diy-part2
-        run: |
-          set -e
-          cd openwrt
-          if [ -f "$GITHUB_WORKSPACE/$CONFIG_FILE" ]; then
-            cp -f "$GITHUB_WORKSPACE/$CONFIG_FILE" .config
-            echo "已加载自定义 config"
-          else
-            echo "警告：未找到 $CONFIG_FILE，将使用默认 defconfig"
-          fi
-          chmod +x "$GITHUB_WORKSPACE/$DIY_P2_SH"
-          "$GITHUB_WORKSPACE/$DIY_P2_SH"
+          cp -f "$GITHUB_WORKSPACE/config/lede-master/config" .config
+          chmod +x "$GITHUB_WORKSPACE/config/lede-master/diy-part2.sh"
+          "$GITHUB_WORKSPACE/config/lede-master/diy-part2.sh"
           make defconfig
 
-      - name: Download packages
+      - name: Download
         run: |
           set -e
           cd openwrt
           make download -j"$(nproc)"
           find dl -type f -size -1024c -delete 2>/dev/null || true
 
-      - name: Compile firmware
+      - name: Compile
         run: |
           set -e
           cd openwrt
-          export PATH="/usr/lib/ccache:$PATH"
-          export CCACHE_DIR="$CCACHE_DIR"
-          echo ">>> $(nproc) 线程编译 (ccache) ..."
-          if make -j"$(nproc)"; then
-            echo "status=success" >> "$GITHUB_ENV"
-          else
-            echo ">>> 并行失败，降级单线程 V=s ..."
+          export PATH="/usr/lib/ccache:$PATH" CCACHE_DIR="$CCACHE_DIR"
+          if ! make -j"$(nproc)"; then
+            echo ">>> 降级单线程 V=s"
             make -j1 V=s
-            echo "status=success" >> "$GITHUB_ENV"
           fi
+          echo "status=success" >> "$GITHUB_ENV"
           ccache -s || true
-          df -hT
 
-      - name: Organize firmware
+      - name: Organize
         if: env.status == 'success' && !cancelled()
         run: |
           set -e
           cd openwrt/bin/targets/*/*
           rm -rf packages
-          find . -maxdepth 1 -type f \( \
-            -name '*.vdi' -o -name '*.vmdk' -o -name '*.vhdx' -o \
-            -name '*rootfs.tar.gz' -o -name '*.manifest' -o -name '*.json' \
-          \) -delete 2>/dev/null || true
-          FILE_DATE=$(date +%Y%m%d_%H%M)
+          find . -maxdepth 1 -type f \( -name '*.vdi' -o -name '*.vmdk' -o -name '*.vhdx' -o \
+            -name '*rootfs.tar.gz' -o -name '*.manifest' -o -name '*.json' \) -delete 2>/dev/null || true
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
-          echo "FILE_DATE=$FILE_DATE" >> "$GITHUB_ENV"
+          echo "FILE_DATE=$(date +%Y%m%d_%H%M)" >> "$GITHUB_ENV"
           ls -lh
 
-      - name: Upload firmware artifact
-        if: env.UPLOAD_FIRMWARE == 'true' && env.status == 'success' && !cancelled()
+      - name: Upload artifact
+        if: env.status == 'success' && !cancelled()
         uses: actions/upload-artifact@v7
         with:
           name: OpenWrt_x86_64_${{ env.FILE_DATE }}
@@ -169,54 +133,28 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      - name: Create release
-        if: env.UPLOAD_RELEASE == 'true' && env.status == 'success' && !cancelled()
+      - name: Release
+        if: env.status == 'success' && !cancelled()
         uses: softprops/action-gh-release@v3
         with:
           tag_name: x86-${{ env.FILE_DATE }}
           name: OpenWrt X86_64 ${{ env.FILE_DATE }}
           body: |
-            ### OpenWrt X86_64 固件
-
             | 项目 | 内容 |
             |------|------|
-            | 源码 | [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede) `master` |
-            | 提交 | `${{ env.SOURCE_SHA }}` — ${{ env.SOURCE_MSG }} |
-            | 提交时间 | ${{ env.SOURCE_DATE }} |
-            | 目标 | x86_64 (generic) |
+            | 源码 | coolsnowwolf/lede `master` `${{ env.SOURCE_SHA }}` |
             | 默认 IP | `192.168.100.253` |
-            | 根分区 | **1G** (`ROOTFS_PARTSIZE=1024`) |
-            | 主题 | **仅 Argon** |
-            | 时区 | Asia/Shanghai |
-            | 默认账号 | `root` |
-            | 默认密码 | `password` |
-            | 构建时间 | ${{ env.FILE_DATE }} |
+            | 根分区 | **1G** |
+            | 主题 | 仅 Argon |
+            | 账号 | `root` / `password` |
 
-            **推荐刷机文件：** `*-combined-efi.img.gz`（UEFI）或 `*-combined.img.gz`（传统 BIOS）
-
-            刷写后访问 http://192.168.100.253  
-            登录：`root` / `password`（请尽快修改密码）
+            推荐：`*-combined-efi.img.gz`（UEFI）或 `*-combined.img.gz`（BIOS）  
+            访问 http://192.168.100.253
           files: ${{ env.FIRMWARE }}/*
           generate_release_notes: false
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build summary
-        if: always()
-        run: |
-          {
-            echo "### 构建摘要"
-            echo ""
-            echo "| 项目 | 内容 |"
-            echo "|------|------|"
-            echo "| 状态 | ${{ env.status || 'failed' }} |"
-            echo "| 源码提交 | \`${{ env.SOURCE_SHA }}\` |"
-            echo "| 提交信息 | ${{ env.SOURCE_MSG }} |"
-            echo "| 构建时间 | ${{ env.FILE_DATE || 'N/A' }} |"
-            echo "| 根分区 | 1G |"
-            echo "| 主题 | Argon |"
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup old runs
         if: always()
